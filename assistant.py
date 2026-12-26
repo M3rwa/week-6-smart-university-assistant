@@ -27,6 +27,23 @@ class Reply:
     usage: UsageTracker = field(default_factory=UsageTracker)
 
 
+def assistant_message(message):
+    """The model's reply, sent back exactly as it came, with every field kept.
+    Gemini 3 adds a "thought signature" to each tool call
+    (tool_calls[].extra_content.google.thought_signature). It must be sent
+    back with the tool results, or Gemini answers with a 400 error."""
+    if hasattr(message, "model_dump"):  # the real OpenAI SDK object
+        return message.model_dump(exclude_none=True)
+    return {  # plain objects, used by the offline tests
+        "role": "assistant",
+        "content": message.content or "",
+        "tool_calls": [
+            {"id": c.id, "type": "function", "function": {"name": c.function.name, "arguments": c.function.arguments}}
+            for c in message.tool_calls
+        ],
+    }
+
+
 def build_context(results):
     if not results:
         return "(No matching section was found in the university documents.)"
@@ -53,18 +70,7 @@ def answer(client, model, question, results, students):
             return reply
 
         # The model asked for tools: run them and send the results back
-        messages.append({
-            "role": "assistant",
-            "content": message.content or "",
-            "tool_calls": [
-                {
-                    "id": call.id,
-                    "type": "function",
-                    "function": {"name": call.function.name, "arguments": call.function.arguments},
-                }
-                for call in message.tool_calls
-            ],
-        })
+        messages.append(assistant_message(message))
         for call in message.tool_calls:
             try:
                 arguments = json.loads(call.function.arguments or "{}")
